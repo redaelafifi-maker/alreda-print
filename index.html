@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d47a1">
+<link rel="manifest" href="manifest.json">
+<title>طباعة - محل الرضا</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#eef3fb;color:#12233f}
+header{background:#0d47a1;color:#fff;padding:14px 16px;font-size:20px;font-weight:700;text-align:center}
+main{max-width:640px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+button,label.btn{display:block;width:100%;border:0;border-radius:12px;padding:16px;font-size:20px;font-weight:700;text-align:center;cursor:pointer;font-family:inherit}
+.pick{background:#1565c0;color:#fff}
+.go{background:#2e7d32;color:#fff}
+.sec{background:#e3eaf7;color:#0d47a1;font-size:16px;padding:10px}
+input[type=file]{display:none}
+.row{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.row label{flex:1;min-width:110px;font-size:17px}
+.row input[type=number],.row select{width:100px;padding:10px;font-size:18px;border:1px solid #9bb;border-radius:8px;font-family:inherit}
+.chk{font-size:18px}
+.total{font-size:22px;font-weight:700;text-align:center;color:#b71c1c}
+#files .f{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #eee;font-size:16px}
+#files .f button{width:auto;padding:4px 12px;font-size:16px;background:#fdd;color:#900}
+#status{text-align:center;font-size:16px;min-height:22px;color:#555}
+#preview{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#preview canvas,#preview img{width:30%;border:1px solid #ccc;background:#fff}
+#sheet{display:none}
+@media print{
+ @page{size:A4;margin:0}
+ html,body{background:#fff}
+ body>header,main{display:none!important}
+ #sheet{display:block}
+ #sheet .pg{width:210mm;height:296mm;page-break-after:always;break-after:page;display:flex;align-items:center;justify-content:center;overflow:hidden}
+ #sheet .pg:last-child{page-break-after:auto;break-after:auto}
+ #sheet .pg canvas,#sheet .pg img{max-width:210mm;max-height:296mm;width:auto;height:auto;object-fit:contain}
+ #sheet.bw .pg canvas,#sheet.bw .pg img{filter:grayscale(1)}
+}
+</style>
+</head>
+<body>
+<header>🖨️ طباعة - محل الرضا</header>
+<main>
+ <div class="card">
+  <label class="btn pick" for="inp">📄 اختار ملف PDF أو صور</label>
+  <input id="inp" type="file" accept="application/pdf,image/*" multiple>
+  <div id="status">ابعت الملف من واتساب بزر "مشاركة" أو اختاره من هنا</div>
+ </div>
+ <div class="card" id="files" style="display:none"></div>
+ <div class="card" id="opts" style="display:none">
+  <div class="row"><label>عدد النسخ</label><input type="number" id="copies" min="1" max="99" value="1"></div>
+  <div class="row"><label>من صفحة</label><input type="number" id="from" min="1" value="1">
+   <label>إلى صفحة</label><input type="number" id="to" min="1" value="1"></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="bw"> أبيض وأسود</label></div>
+  <div class="row"><label>سعر الورقة (جنيه)</label><input type="number" id="price" min="0" step="0.25" value="1"></div>
+  <div class="total" id="total"></div>
+ </div>
+ <div class="card" id="prevcard" style="display:none"><div id="preview"></div></div>
+ <button class="go" id="printBtn" style="display:none">🖨️ اطبع</button>
+ <p style="text-align:center;color:#667;font-size:14px">هتظهر شاشة الطباعة، اختار الطابعة (واي فاي) واضغط طباعة.</p>
+</main>
+<div id="sheet"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const $=id=>document.getElementById(id);
+let items=[]; // {name, kind:'pdf'|'img', pages:[canvas|img src]}
+let allPages=[]; // flat list of {el}
+const SCALE=2;
+function setStatus(t){$('status').textContent=t}
+async function addFile(file){
+  setStatus('جاري تجهيز: '+file.name);
+  try{
+    if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+      const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+      const pages=[];
+      for(let i=1;i<=doc.numPages;i++){
+        const p=await doc.getPage(i);
+        const vp=p.getViewport({scale:SCALE*1.2});
+        const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+        await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+        pages.push(c);
+        if(i%5===0)setStatus('جاري التجهيز '+i+'/'+doc.numPages);
+      }
+      items.push({name:file.name,pages});
+    }else if(file.type.startsWith('image/')){
+      const url=URL.createObjectURL(file);
+      const img=new Image();img.src=url;await img.decode();
+      const c=document.createElement('canvas');
+      const m=2200,k=Math.min(1,m/Math.max(img.width,img.height));
+      c.width=img.width*k;c.height=img.height*k;
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      items.push({name:file.name,pages:[c]});
+    }else setStatus('نوع الملف مش مدعوم: '+file.name);
+  }catch(e){setStatus('حصلت مشكلة في الملف '+file.name);console.error(e)}
+}
+function flat(){return items.flatMap(it=>it.pages)}
+function refresh(){
+  const f=flat(),n=f.length;
+  $('files').style.display=items.length?'block':'none';
+  $('opts').style.display=$('prevcard').style.display=$('printBtn').style.display=n?'block':'none';
+  $('files').innerHTML=items.map((it,i)=>`<div class="f"><span>${it.name.replace(/[<>&]/g,'')} (${it.pages.length} ص)</span><button data-i="${i}">حذف</button></div>`).join('');
+  $('files').querySelectorAll('button').forEach(b=>b.onclick=()=>{items.splice(+b.dataset.i,1);refresh()});
+  $('from').max=$('to').max=n;
+  if(+$('to').value>n||!$('to').dataset.t)$('to').value=n;
+  if(+$('from').value>n)$('from').value=1;
+  const pv=$('preview');pv.innerHTML='';
+  f.slice(0,12).forEach(c=>{const t=document.createElement('canvas');t.width=200;t.height=200*c.height/c.width;t.getContext('2d').drawImage(c,0,0,t.width,t.height);pv.appendChild(t)});
+  calc();
+  if(n)setStatus('جاهز: '+n+' صفحة');
+}
+function range(){
+  const n=flat().length;
+  let a=Math.max(1,Math.min(n,+$('from').value||1)),b=Math.max(a,Math.min(n,+$('to').value||n));
+  return [a,b];
+}
+function calc(){
+  const [a,b]=range(),cp=Math.max(1,+$('copies').value||1);
+  const sheets=(b-a+1)*cp,pr=+$('price').value||0;
+  localStorage.setItem('pp',pr);
+  $('total').textContent=sheets+' ورقة × '+pr+' = '+(sheets*pr)+' جنيه';
+}
+['copies','from','to','price'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='to')$('to').dataset.t=1;calc()}));
+$('price').value=localStorage.getItem('pp')||1;
+$('inp').onchange=async e=>{for(const f of e.target.files)await addFile(f);e.target.value='';refresh()};
+$('printBtn').onclick=()=>{
+  const [a,b]=range(),cp=Math.max(1,+$('copies').value||1);
+  const sh=$('sheet');sh.innerHTML='';sh.className=$('bw').checked?'bw':'';
+  const f=flat().slice(a-1,b);
+  for(let k=0;k<cp;k++)f.forEach(c=>{
+    const pg=document.createElement('div');pg.className='pg';
+    const img=new Image();img.src=c.toDataURL('image/jpeg',0.92);pg.appendChild(img);sh.appendChild(pg);
+  });
+  setTimeout(()=>window.print(),400);
+};
+// files shared from WhatsApp via share target
+async function loadShared(){
+  if(!('caches' in window))return;
+  const c=await caches.open('shared');const keys=await c.keys();
+  for(const k of keys){const r=await c.match(k);const b=await r.blob();
+    await addFile(new File([b],decodeURIComponent(r.headers.get('x-name')||'file'),{type:b.type}));await c.delete(k)}
+  refresh();
+}
+loadShared();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
